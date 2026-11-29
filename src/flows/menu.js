@@ -6,6 +6,7 @@ export const MENU = [
   "5 - Falar com administrador",
   "6 - 📅 Agendar Demonstração / Qualificação",
   "7 - 💿 DoReMi (Álbuns à venda)",
+  "8 - 🎵 SOLLOmusic (Álbuns/EPs)",
 ].join("\n");
 
 export function sendAdminHelp(send) {

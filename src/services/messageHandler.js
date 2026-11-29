@@ -49,6 +49,12 @@ import {
   startDoremi,
   handleDoremiState,
 } from "../flows/doremi.js";
+import {
+  isSolloTrigger,
+  isSolloState,
+  startSollo,
+  handleSolloState,
+} from "../flows/sollo.js";
 import { adminNumbers } from "../config/env.js";
 
 const COMANDOS_MENU = ["menu", "iniciar", "começar", "comecar", "ola", "olá", "oi", "hey", "0"];
@@ -234,6 +240,15 @@ export async function handleIncomingMessage(message, changeValue, tenant) {
     return handleDoremiState(estado, client, ctx, text, send);
   }
 
+  // Fluxo SOLLOmusic: ativação com "solo" (ou "sollo"), exclusiva até sair
+  if (isSolloTrigger(text)) {
+    return startSollo(client, send);
+  }
+
+  if (isSolloState(estado)) {
+    return handleSolloState(estado, client, ctx, text, send);
+  }
+
   // Comandos globais: voltar ao menu / cancelar
   if (COMANDOS_MENU.includes(lower)) {
     await setSession(client.id, "menu", {});
@@ -350,6 +365,14 @@ function routeMenu(client, lower, send, tenant, isAdmin = false) {
   }
   if (lower === "7" || lower.includes("doremi") || lower.includes("album") || lower.includes("álbum") || lower.includes("albuns") || lower.includes("álbuns")) {
     return startDoremi(client, send);
+  }
+  if (
+    lower === "8" ||
+    lower.includes("sollo") ||
+    lower.includes("sollomusic") ||
+    lower.includes("solo")
+  ) {
+    return startSollo(client, send);
   }
   // "bom dia", "tudo bem", "e aí": o cliente está a dizer olá, não a
   // escolher uma opção. Sem isto, respondia "Não entendi o seu pedido" a uma
