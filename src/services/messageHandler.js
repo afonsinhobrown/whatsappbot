@@ -240,7 +240,7 @@ export async function handleIncomingMessage(message, changeValue, tenant) {
     return handleDoremiState(estado, client, ctx, text, send);
   }
 
-  // Fluxo SOLLOmusic: ativação com "solo" (ou "sollo"), exclusiva até sair
+  // Fluxo SOLLOmusic: ativação com "sollo", exclusiva até sair
   if (isSolloTrigger(text)) {
     return startSollo(client, send);
   }
@@ -369,8 +369,7 @@ function routeMenu(client, lower, send, tenant, isAdmin = false) {
   if (
     lower === "8" ||
     lower.includes("sollo") ||
-    lower.includes("sollomusic") ||
-    lower.includes("solo")
+    lower.includes("sollomusic")
   ) {
     return startSollo(client, send);
   }

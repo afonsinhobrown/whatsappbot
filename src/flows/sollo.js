@@ -4,7 +4,7 @@ import { env } from "../config/env.js";
 /**
  * Fluxo SOLLOmusic: venda de álbuns/EPs por WhatsApp.
  *
- * Entra-se escrevendo "solo" (aceita também "sollo"). Enquanto o estado
+ * Entra-se escrevendo "sollo". Enquanto o estado
  * começar por "sollo_" o bot só trata da Sollo; "sair"/"menu" devolvem ao
  * menu normal.
  *
@@ -26,7 +26,7 @@ const formatMZN = (cents) => `${(Number(cents || 0) / 100).toFixed(2)} MZN`;
 const normalizar = (text) => String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
 
 export const isSolloTrigger = (text) =>
-  ["solo", "sollo", "sollomusic", "sollo music"].includes(normalizar(text));
+  ["sollo", "sollomusic", "sollo music"].includes(normalizar(text));
 
 export const isSolloState = (estado) => String(estado || "").startsWith("sollo_");
 
@@ -73,7 +73,7 @@ function mensagemConfirmacao(dados) {
     `🔗 Ouvir agora: ${dados.accessUrl || "link indisponível"}\n` +
     (dados.qrUrl ? `QR: ${dados.qrUrl}\n` : "") +
     emailStatus +
-    `\n\nEscreve *solo* para comprar outro álbum.`
+    `\n\nEscreve *sollo* para comprar outro álbum.`
   );
 }
 
@@ -219,7 +219,7 @@ export async function handleSolloState(estado, client, ctx, text, send) {
           return send(
             `✅ Pagamento com voucher confirmado para *${ctx.album.titulo}*.\n` +
               `Referência: ${dados.reference}.\n\n` +
-              `O QR foi enviado para ${ctx.email}. Se não receberes, escreve *solo* e tentamos outra vez.`
+              `O QR foi enviado para ${ctx.email}. Se não receberes, escreve *sollo* e tentamos outra vez.`
           );
         }
       }
@@ -260,7 +260,7 @@ export async function handleSolloState(estado, client, ctx, text, send) {
       if (["FAILED", "CANCELLED", "REFUNDED"].includes(String(estado.status).toUpperCase())) {
         await setSession(client.id, "sollo_menu", {});
         return send(
-          `❌ A encomenda ${estado.reference || ""} foi cancelada ou falhou. Escreve *solo* para tentar outra vez.`
+          `❌ A encomenda ${estado.reference || ""} foi cancelada ou falhou. Escreve *sollo* para tentar outra vez.`
         );
       }
       return send("⏳ Ainda não recebi a confirmação do pagamento. Conclui no link e escreve *paguei* outra vez.");
