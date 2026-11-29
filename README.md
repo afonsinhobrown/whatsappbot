@@ -285,6 +285,7 @@ whatsappbot/
 | `2`, `atendente`, `humano` | Regista pedido de atendimento humano |
 | `3`, `faq`, `ajuda` | Lista de perguntas frequentes |
 | `esqueci a senha` / `como pagar` / `horário` | Resposta automática (FAQ) |
+| `solo` / `sollo` / `8` | Abre a loja SOLLOmusic (comprar álbuns/EPs) |
 | qualquer outra coisa | Responde com o menu |
 
 ---
