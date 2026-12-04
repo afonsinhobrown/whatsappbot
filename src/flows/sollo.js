@@ -28,6 +28,15 @@ const CONFIRMAR = ["paguei", "pago", "pagar", "confirmar", "confirmado", "já pa
 // Nestes dois passos "0" não Volta ao menu: o cliente está a escolher como pagar.
 const PASSOS_PAGAMENTO = ["sollo_voucher", "sollo_voucher_codigo"];
 const ESTADOS_SEM_ZERO = new Set(PASSOS_PAGAMENTO);
+// Nestes passos "0" volta ao menu da Sollo em vez de sair para o menu geral.
+const PASSOS_RECUPERAR = [
+  "sollo_recuperar",
+  "sollo_recuperar_email",
+  "sollo_recuperar_ident",
+  "sollo_recuperar_telefone",
+  "sollo_recuperar_otp",
+];
+const ESTADOS_RECUPERAR = new Set(PASSOS_RECUPERAR);
 
 const formatMZN = (cents) => `${(Number(cents || 0) / 100).toFixed(2)} MZN`;
 const normalizar = (text) => String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -74,6 +83,78 @@ async function consultarEncomenda(reference, phone) {
   return data;
 }
 
+async function procurarCompras({ email, reference, phone }) {
+  const res = await fetch(`${SOLLO_URL}/api/sollomusic/access/lookup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email,
+      ...(reference ? { reference } : {}),
+      ...(phone ? { phone } : {}),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || `recuperação ${res.status}`);
+  return data.purchases || [];
+}
+
+async function pedirCodigoRecuperacao(phone) {
+  const res = await fetch(`${SOLLO_URL}/api/sollomusic/comprador/otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || `código ${res.status}`);
+  return data;
+}
+
+async function verificarCodigoRecuperacao(phone, code) {
+  const res = await fetch(`${SOLLO_URL}/api/sollomusic/comprador/otp/verificar`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone, code }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || `código ${res.status}`);
+  return data;
+}
+
+const linkOuvir = (token) => `${SOLLO_URL}/sollo/${encodeURIComponent(token)}`;
+const linkQr = (token) =>
+  `${SOLLO_URL}/api/sollomusic/qr/public?token=${encodeURIComponent(token)}&format=png`;
+
+function mensagemQr(purchases) {
+  const comToken = (purchases || []).filter((p) => p && p.token);
+  if (!comToken.length) {
+    return (
+      "Não encontrámos compras confirmadas com esses dados.\n\n" +
+      "Confirma o email e a referência (SOLLOORD...) ou o telefone usados no pagamento.\n" +
+      "Se preferires, recupera pelo telefone (opção *2*)."
+    );
+  }
+
+  const blocos = comToken.map((p, i) => {
+    const referencia = p.orderReference || p.reference || "";
+    const artistas = Array.isArray(p.artistNames) && p.artistNames.length
+      ? ` — ${p.artistNames.join(", ")}`
+      : "";
+    return (
+      `*${i + 1}.* ${p.albumTitle}${artistas}\n` +
+      `${p.label || "Álbum digital"}${referencia ? ` · ${referencia}` : ""}\n` +
+      `🔗 Ouvir: ${linkOuvir(p.token)}\n` +
+      `QR: ${linkQr(p.token)}`
+    );
+  });
+
+  return (
+    `🎟️ *Os teus códigos QR*\n\n` +
+    blocos.join("\n\n") +
+    `\n\nGuarda o link/QR: é com ele que ouves as músicas.\n\n` +
+    `Escreve *sollo* para voltar à loja.`
+  );
+}
+
 function nomeDaCompra(client, ctx) {
   return String(ctx.nome || client.nome || "").trim();
 }
@@ -107,7 +188,8 @@ export async function startSollo(client, send) {
   return send(
     "🎵 *SOLLOmusic*\n\n" +
       "1 - Comprar álbum/EP\n" +
-      "2 - Comprar outros produtos (em breve)\n\n" +
+      "2 - Comprar outros produtos (em breve)\n" +
+      "3 - Recuperar código QR de uma compra\n\n" +
       'Responde com o número. Escreve *sair* para voltar ao menu.'
   );
 }
@@ -229,8 +311,12 @@ export async function handleSolloState(estado, client, ctx, text, send) {
 
   // "0" volta ao menu nos estados normais. Nos passos de pagamento as opções
   // são 1 (pagar agora) e 2 (voucher), então "0" não deve encerrar a compra.
-  if (SAIR.includes(lower) || (lower === "0" && !ESTADOS_SEM_ZERO.has(estado))) {
+  if (SAIR.includes(lower)) {
     return sair(client, send);
+  }
+  if (lower === "0" && !ESTADOS_SEM_ZERO.has(estado)) {
+    // Na recuperação "0" apenas volta ao menu da Sollo.
+    return ESTADOS_RECUPERAR.has(estado) ? startSollo(client, send) : sair(client, send);
   }
 
   switch (estado) {
@@ -262,7 +348,115 @@ export async function handleSolloState(estado, client, ctx, text, send) {
             "Escreve *1* para ver os álbuns ou *sair* para voltar ao menu."
         );
       }
-      return send("Escolhe *1* (álbuns/EPs), *2* (outros produtos) ou *sair*.");
+      if (lower === "3") {
+        await setSession(client.id, "sollo_recuperar", {});
+        return send(
+          "🔎 *Recuperar código QR*\n\n" +
+            "1 - Com o email usado na compra\n" +
+            "2 - Só com o telefone (recebes um código por SMS/WhatsApp)\n\n" +
+            "Escolhe *1* ou *2*. Escreve *sair* para cancelar."
+        );
+      }
+      return send("Escolhe *1* (álbuns/EPs), *2* (outros produtos), *3* (recuperar QR) ou *sair*.");
+    }
+
+    case "sollo_recuperar": {
+      if (lower === "1") {
+        await setSession(client.id, "sollo_recuperar_email", {});
+        return send(
+          "Qual é o *email* usado na compra?\n\nÉ o email para onde enviamos o QR depois do pagamento."
+        );
+      }
+      if (lower === "2") {
+        await setSession(client.id, "sollo_recuperar_telefone", {});
+        return send(
+          "Vou enviar um código de 4 dígitos para o telefone usado na compra.\n\n" +
+            `Escreve o *telefone* (ex.: 84 000 0000) ou *ok* para usar este WhatsApp (${client.whatsapp_number}).`
+        );
+      }
+      return send("Escolhe *1* (email) ou *2* (telefone), ou escreve *sair*.");
+    }
+
+    case "sollo_recuperar_email": {
+      const email = String(text || "").trim().toLowerCase();
+      if (!EMAIL_RE.test(email)) {
+        return send("Esse email não parece válido. Escreve o email completo (ex.: nome@email.com).");
+      }
+      await setSession(client.id, "sollo_recuperar_ident", { email });
+      return send(
+        `Email: ${email}\n\n` +
+          "Agora escreve a *referência* da compra (SOLLOORD...) ou o *telefone* usado no pagamento.\n\n" +
+          `Escreve *ok* para usar este WhatsApp (${client.whatsapp_number}).`
+      );
+    }
+
+    case "sollo_recuperar_ident": {
+      const email = String(ctx.email || "").trim().toLowerCase();
+      if (!EMAIL_RE.test(email)) return startSollo(client, send);
+
+      const raw = String(text || "").trim();
+      let reference = "";
+      let phone = "";
+      if (["ok", "whatsapp", "mesmo", "este"].includes(raw.toLowerCase())) {
+        phone = client.whatsapp_number;
+      } else if (/sollo/i.test(raw)) {
+        reference = normalizarVoucher(raw);
+      } else if (/\d{6,}/.test(raw)) {
+        phone = raw.replace(/[^\d+]/g, "");
+      } else {
+        return send(
+          "Escreve a referência (SOLLOORD...), o telefone usado no pagamento, ou *ok* para usar este WhatsApp."
+        );
+      }
+
+      try {
+        const purchases = await procurarCompras({ email, reference, phone });
+        await setSession(client.id, "sollo_menu", {});
+        return send(mensagemQr(purchases));
+      } catch (err) {
+        console.error("[SOLLO] recuperar por email:", err.message);
+        return send(`😕 ${err.message}\n\nConfirma os dados ou escreve *sair*.`);
+      }
+    }
+
+    case "sollo_recuperar_telefone": {
+      const raw = String(text || "").trim();
+      const phone = ["ok", "whatsapp", "mesmo", "este"].includes(raw.toLowerCase())
+        ? client.whatsapp_number
+        : raw.replace(/[^\d+]/g, "");
+      if (phone.replace(/\D/g, "").length < 9) {
+        return send(
+          "Esse número não parece válido. Escreve o telefone usado na compra (ex.: 84 000 0000) ou *ok* para usar este WhatsApp."
+        );
+      }
+
+      try {
+        await pedirCodigoRecuperacao(phone);
+        await setSession(client.id, "sollo_recuperar_otp", { phone });
+        return send(
+          `📲 Se este número tiver compras na SOLLOmusic, enviámos um código de 4 dígitos por SMS/WhatsApp.\n\n` +
+            "Escreve o código que recebeste."
+        );
+      } catch (err) {
+        console.error("[SOLLO] pedir código:", err.message);
+        return send(`😕 ${err.message}\n\nTenta outra vez ou escreve *sair*.`);
+      }
+    }
+
+    case "sollo_recuperar_otp": {
+      const code = String(text || "").replace(/\D/g, "");
+      if (code.length !== 4) return send("Escreve os 4 dígitos do código que recebeste.");
+      const phone = String(ctx.phone || "").trim();
+      if (!phone) return startSollo(client, send);
+
+      try {
+        const dados = await verificarCodigoRecuperacao(phone, code);
+        await setSession(client.id, "sollo_menu", {});
+        return send(mensagemQr(dados.purchases || []));
+      } catch (err) {
+        console.error("[SOLLO] verificar código:", err.message);
+        return send(`😕 ${err.message}\n\nTenta outra vez ou escreve *sair*.`);
+      }
     }
 
     case "sollo_album": {
